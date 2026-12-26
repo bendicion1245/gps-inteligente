@@ -27,6 +27,15 @@ button[aria-pressed=true]{outline:3px solid #1c9c6b}
 #eq i{flex:1;height:6px;background:#1c9c6b}#eq[data-estado=hablando] i{animation:b .6s infinite alternate}#eq[data-estado=escuchando] i{background:var(--ambar);height:18px}#eq[data-estado=procesando] i{opacity:.4;height:12px}
 #eq i:nth-child(even){animation-delay:.3s!important}@keyframes b{to{height:30px}}
 #aviso{background:#b3261e;color:#fff;padding:14px;font-weight:700}#paradas button{width:100%;margin-top:6px}
+/* Diseño limpio y futurista */
+:root,:root[data-tema=oscuro]{--fondo:#070b1a;--tinta:#eaf6ff;--suave:#141c38;--cartel:#101a3d;--ambar:#22e4ff;color-scheme:dark}
+header h1,#busqueda,.fila.plan,#centrar,#tema{display:none}header{padding:0 12px}
+input,select,button{border-radius:18px;border:1px solid #22e4ff33}
+#cartel{border:1px solid #22e4ff;outline:0;border-radius:22px;box-shadow:0 0 24px #22e4ff66}
+#asistente{text-align:center;padding:8px 14px;border-radius:28px 28px 0 0;background:linear-gradient(#141c38,#070b1a);box-shadow:0 -4px 30px #7b5cff55}
+#asistente>.fila{justify-content:center;text-align:left}
+#orbe{width:88px;height:88px;border-radius:50%;font-size:2.2rem;border:0;background:linear-gradient(135deg,#22e4ff,#7b5cff);box-shadow:0 0 30px #22e4ffaa}
+#eq i{background:#22e4ff!important}summary{opacity:.7;padding:6px}
 </style>
 <body>
 <div id="alerta" role="alert" hidden></div>
@@ -37,12 +46,13 @@ button[aria-pressed=true]{outline:3px solid #1c9c6b}
 <div id="mapa"></div>
 <section id="asistente"><div class="fila"><div id="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div><b id="quien"></b> · <span id="eqModo"></span><div id="dicho" aria-live="polite"></div></div></div>
 <div id="aviso" role="alert" hidden></div>
-<details><summary>Conductor y descanso</summary>
+<div id="camEstado">Cámara apagada</div>
+<details><summary>⚙ Ajustes</summary>
 <div class="fila"><button id="presentar">Presentarte</button><button id="oir">Responder hablando</button></div>
 <div class="fila"><input id="nombre" placeholder="Tu nombre"><button id="guardar">Guardar</button><button id="borrar">Borrar</button></div>
 <div id="tiempo"></div><label>Avisar descanso cada <input id="limite" type="number" min="30" step="15"> min</label>
 <div class="fila"><button id="camara">Cámara (experimental)</button><button id="descanso">Lugares para parar</button></div>
-<div id="camEstado">Cámara apagada</div><video id="video" muted playsinline width="96"></video><div id="paradas"></div></details></section>
+<video id="video" muted playsinline width="96"></video><div id="paradas"></div></details></section>
 <footer><div id="estado" role="status">Buscando tu ubicación…</div>
 <div class="plan"><div id="opciones"></div><button id="iniciar" hidden>Comenzar viaje</button></div>
 <div class="fila"><button id="centrar">Mi ubicación</button><button id="tema">Claro u oscuro</button><button id="salir">Terminar viaje</button></div>
@@ -221,7 +231,7 @@ function monitorFatiga() {
     if (inclinacion > 20) cabeza ||= t; else cabeza = 0;
     const inclinada = cabeza && t - cabeza > 2000;
     let evento = false;
-    if (ojos > 0.5) {
+    if (ojos > 0.45) {
       cerrado ||= t;
       if (t - cerrado >= 1500 && largos.at(-1)?.desde !== cerrado) { largos.push({ desde: cerrado, t }); evento = true; }
     } else {
@@ -259,6 +269,14 @@ async function lugaresDescanso([lon, lat], pedirJson = pedir) {
     const punto = [e.lon ?? e.center.lon, e.lat ?? e.center.lat];
     return { punto, nombre: e.tags?.name || (e.tags?.amenity === 'fuel' ? 'Estación de servicio' : 'Área de descanso'), metros: distancia([lon, lat], punto) };
   }).sort((x, y) => x.metros - y.metros).slice(0, 4);
+}
+
+function interpretar(dicho) {
+  const t = String(dicho).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[.,!?¿¡]/g, '').trim();
+  const ir = t.match(/(?:llevame|vamos|quiero ir|ir|buscar?)\s+(?:a la |al |a |hasta )(.+)/);
+  if (ir) return { orden: 'ir', lugar: ir[1] };
+  const reglas = [['terminar', /termin|cancel/], ['apagar', /apag.*camara/], ['camara', /camara/], ['descanso', /descans|parar|estacion|nafta/], ['empezar', /empez|empeza|comenz|arranc/], ['ajustes', /ajustes|opciones/], ['si', /^(si|dale|ok|vamos|claro)\b/], ['no', /^(no|otra|siguiente)\b/]];
+  return { orden: reglas.find(([, r]) => r.test(t))?.[0] || 'nada' };
 }
 
 
@@ -489,7 +507,7 @@ $('camara').onclick = async () => {
       runningMode: 'VIDEO', outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true
     });
     const video = $('video'); video.srcObject = propia; await video.play();
-    const medir = monitorFatiga(); let postura = null, visto = Date.now(), perdido = false;
+    const medir = monitorFatiga(); let listo = false, postura = null, visto = Date.now(), perdido = false;
     (function ciclo() {
       if (camara !== propia) return det.close();
       try {
@@ -501,6 +519,7 @@ $('camara').onclick = async () => {
           const m = r.facialTransformationMatrixes[0].data, a = Math.atan2(m[6], m[10]) * 180 / Math.PI;
           postura ??= a; inclinacion = Math.abs(a - postura);
           visto = Date.now(); perdido = false;
+          if (!listo) { listo = true; hablar('Detector listo, veo tu rostro. Para probar, cerrá los ojos tres segundos.', false, true); }
         }
         $('camEstado').textContent = c ? '● Cámara activa: veo tu rostro' : '● Cámara activa: NO veo tu rostro';
         if (!perdido && Date.now() - visto > 10000) { perdido = true; pitido(1); hablar('No veo tu rostro: la detección de cansancio no está funcionando.', false, true); }
@@ -529,4 +548,67 @@ vista.on('contextmenu', e => {
   if (navegando || !confirm('¿Ir a este punto?')) return;
   destino = [e.lngLat.lng, e.lngLat.lat]; meta.setLngLat(destino).addTo(vista); calcular();
 });
+
+const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+let pendientes = [], esperaNombre = false, oyendo = false;
+const orbe = document.createElement('button');
+orbe.id = 'orbe'; orbe.textContent = '🎙'; orbe.setAttribute('aria-label', 'Hablar');
+$('asistente').prepend(orbe);
+const callar = () => new Promise(ok => { const ver = () => window.speechSynthesis?.speaking ? setTimeout(ver, 300) : ok(); setTimeout(ver, 400); });
+async function preguntar(texto) { hablar(texto, false, true); await callar(); escuchar(); }
+function escuchar() {
+  if (oyendo) return;
+  if (!Reco) return modo('', 'Este navegador no reconoce voz.');
+  try {
+    if (!localStorage.getItem('mic')) {
+      if (!confirm('Se usará el micrófono. Chrome puede enviar el audio a Google para reconocerlo. ¿Continuar?')) return;
+      localStorage.setItem('mic', '1');
+    }
+  } catch {}
+  window.speechSynthesis?.cancel();
+  const r = new Reco(); r.lang = 'es-UY';
+  r.onstart = () => { oyendo = true; modo('escuchando', 'Te escucho…'); };
+  r.onend = () => { oyendo = false; if ($('eq').dataset.estado === 'escuchando') modo(''); };
+  r.onerror = () => modo('', 'No te escuché. Tocá el micrófono.');
+  r.onresult = e => { oyendo = false; modo('procesando', e.results[0][0].transcript); atender(e.results[0][0].transcript); };
+  r.start();
+}
+function ofrecer() {
+  if (!pendientes.length) return hablar('No tengo más opciones. Decime otro lugar.', false, true);
+  preguntar(`Encontré ${pendientes[0].textContent}. ¿Vamos?`);
+}
+async function atender(dicho) {
+  if (esperaNombre) {
+    esperaNombre = false;
+    const n = extraerNombre(dicho);
+    return n ? guardarNombre(n) : hablar('No entendí tu nombre. Lo podés escribir en ajustes.', false, true);
+  }
+  const { orden, lugar } = interpretar(dicho);
+  if (orden === 'ir') {
+    $('texto').value = lugar;
+    await $('busqueda').onsubmit({ preventDefault() {} });
+    pendientes = [...$('resultados').querySelectorAll('button')];
+    return ofrecer();
+  }
+  if (orden === 'no' && pendientes.length) { pendientes.shift(); return ofrecer(); }
+  if (orden === 'si' && pendientes.length) {
+    const antes = lista; pendientes[0].click(); pendientes = [];
+    for (let i = 0; i < 50 && lista === antes; i++) await new Promise(ok => setTimeout(ok, 300));
+    return lista === antes ? hablar('No pude calcular la ruta.', false, true) : preguntar('Ruta lista. Decí empezar.');
+  }
+  if ((orden === 'empezar' || orden === 'si') && ruta && !navegando) return $('iniciar').click();
+  if (orden === 'terminar' && navegando) { $('salir').click(); return hablar('Viaje terminado.', false, true); }
+  if ((orden === 'camara' && !camara) || (orden === 'apagar' && camara)) return $('camara').click();
+  if (orden === 'descanso') { await $('descanso').onclick(); pendientes = [...$('paradas').querySelectorAll('button')]; return ofrecer(); }
+  if (orden === 'ajustes') return void ($('nombre').closest('details').open = true);
+  hablar('Podés decir: llevame a, empezar, terminar, activar cámara o buscar descanso.', false, true);
+}
+orbe.onclick = escuchar;
+const saludar = bienvenida.onclick;
+bienvenida.onclick = async () => {
+  saludar();
+  await callar();
+  esperaNombre = !conductor.leer();
+  if (esperaNombre) escuchar();
+};
 </script>
