@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
-:root{--fondo:#fff;--tinta:#14231e;--suave:#e8efec;--cartel:#101a3d;--ambar:#f2b01e}
-:root[data-tema=oscuro]{--fondo:#13201c;--tinta:#eef5f2;--suave:#22342e;color-scheme:dark}
+:root{--fondo:#fff;--tinta:#0b1330;--suave:#e6eefc;--cartel:#101a3d;--ambar:#f2b01e}
+:root[data-tema=oscuro]{--fondo:#070b1a;--tinta:#eef5f2;--suave:#141c38;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--fondo);color:var(--tinta);font:17px/1.35 system-ui,sans-serif}
 #mapa{flex:1;min-height:200px}
@@ -18,7 +18,7 @@ input,select,button{font:inherit;min-height:52px;border:0;border-radius:10px;bac
 form,.fila{display:flex;gap:8px;margin:6px 0}form input,.fila>*{flex:1;min-width:0}
 #resultados button,#opciones button{display:block;width:100%;text-align:left;margin-top:6px}
 button[aria-pressed=true]{outline:3px solid #22e4ff}
-#iniciar{width:100%;margin-top:8px;background:var(--ambar);color:#14231e;font-weight:700}
+#iniciar{width:100%;margin-top:8px;background:var(--ambar);color:#0b1330;font-weight:700}
 #cartel{display:none;margin:8px;padding:14px;border:3px solid #fff;outline:5px solid var(--cartel);background:var(--cartel);color:#fff;border-radius:8px}
 #falta{font-size:2.4rem;font-weight:800}#giro{font-size:1.35rem}
 .viaje #cartel{display:block}.viaje header{display:none}.viaje .plan{display:none}
@@ -315,7 +315,7 @@ function dibujar() {
   const datos = { type: 'Feature', geometry: { type: 'LineString', coordinates: ruta.linea } };
   if (vista.getSource('ruta')) return vista.getSource('ruta').setData(datos);
   vista.addSource('ruta', { type: 'geojson', data: datos });
-  vista.addLayer({ id: 'ruta', type: 'line', source: 'ruta', paint: { 'line-color': '#1c9c6b', 'line-width': 7 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+  vista.addLayer({ id: 'ruta', type: 'line', source: 'ruta', paint: { 'line-color': '#22a8ff', 'line-width': 7 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
 }
 vista.on('styledata', () => { if (ruta && !vista.getSource('ruta')) dibujar(); });
 vista.on('idle', () => { if (ruta && !vista.getSource('ruta')) dibujar(); });
@@ -536,7 +536,7 @@ pintarNombre(); modo('');
 // Bienvenida: el navegador exige un toque antes de dejar hablar
 const bienvenida = document.createElement('button');
 bienvenida.textContent = 'Tocá para empezar el viaje';
-bienvenida.style.cssText = 'position:fixed;inset:0;width:100%;z-index:99;font-size:1.6rem;background:#1c9c6b;color:#fff;border:0';
+bienvenida.style.cssText = 'position:fixed;inset:0;width:100%;z-index:99;font-size:1.6rem;background:linear-gradient(160deg,#1b3f8f,#070b1a);color:#fff;border:0';
 bienvenida.onclick = () => {
   bienvenida.remove();
   if (conductor.leer()) return hablar(`${saludo(new Date().getHours()).split('!')[0]}, ${conductor.leer()}! Me alegra acompañarte.`, false, true);
