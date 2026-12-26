@@ -52,6 +52,7 @@ input,select,button{border-radius:18px;border:1px solid #22e4ff33}
 <div class="fila"><button id="presentar">Presentarte</button><button id="oir">Responder hablando</button></div>
 <div class="fila"><input id="nombre" placeholder="Tu nombre"><button id="guardar">Guardar</button><button id="borrar">Borrar</button></div>
 <div id="tiempo"></div><label>Avisar descanso cada <input id="limite" type="number" min="30" step="15"> min</label>
+<label>Clave de tránsito en vivo <input id="tomtom" type="password" autocomplete="off"></label>
 <div class="fila"><button id="camara">Cámara (experimental)</button><button id="descanso">Lugares para parar</button></div>
 <video id="video" muted playsinline width="96"></video><div id="paradas"></div></details></section>
 <footer><div id="estado" role="status">Buscando tu ubicación…</div>
@@ -151,7 +152,7 @@ function crearNavegador(ruta) {
       const nivel = falta <= 60 ? 'ya' : falta <= 300 ? 'cerca' : falta <= 1000 ? 'antes' : '';
       let anunciar = null;
       if (nivel && !dicho.has(n + nivel)) { dicho.add(n + nivel); anunciar = nivel; }
-      return { estado: 'ok', paso: pasos[n], falta, anunciar, restante, segundos: ruta.segundos * restante / (total || 1), rumbo: rumbo(linea[c.i], linea[c.i + 1]) };
+      return { estado: 'ok', s, paso: pasos[n], falta, anunciar, restante, segundos: ruta.segundos * restante / (total || 1), rumbo: rumbo(linea[c.i], linea[c.i + 1]) };
     }
   };
 }
@@ -281,6 +282,48 @@ function interpretar(dicho) {
 }
 
 
+const URL_RADARES = 'https://raw.githubusercontent.com/juangallo/radares-uy/main/radares-uruguay.json';
+function extraerPuntos(json, seccion = '') {
+  if (!json || typeof json !== 'object') return [];
+  const lat = parseFloat(json.lat), lon = parseFloat(json.lon);
+  if (Number.isFinite(lat) && Number.isFinite(lon)) return [{ tipo: 'Radar', punto: [lon, lat], limite: parseInt(json.limite) || 0, confirmado: !/openstreetmap/i.test(seccion) }];
+  return Object.entries(json).flatMap(([k, v]) => extraerPuntos(v, Array.isArray(json) ? seccion : seccion + k));
+}
+function enRuta(puntos, linea) {
+  const acum = acumular(linea);
+  const l = puntos.map(p => ({ ...p, ...proyectar(p.punto, linea, acum) })).filter(p => p.metros < 40)
+    .sort((a, b) => a.s - b.s || b.confirmado - a.confirmado);
+  return l.filter((p, i) => !i || p.tipo !== l[i - 1].tipo || p.s - l[i - 1].s > 150);
+}
+function proximoAviso(lista, s, dichos) {
+  for (const p of lista) {
+    const falta = p.s - s;
+    if (falta < 20 || falta > 1000) continue;
+    const i = p.tipo + p.punto, nivel = falta <= 350 ? 'ya' : 'antes';
+    if (dichos.has(i + nivel)) continue;
+    dichos.add(i + nivel); if (nivel === 'ya') dichos.add(i + 'antes');
+    return `${p.tipo} a ${Math.max(50, Math.round(falta / 50) * 50)} metros${p.limite ? `, máxima ${p.limite}` : ''}${p.confirmado ? '' : ', sin confirmar'}.`;
+  }
+  return null;
+}
+
+
+const TIPOS = { 1: 'Accidente', 2: 'Niebla', 3: 'Peligro', 5: 'Hielo', 6: 'Embotellamiento', 7: 'Carril cerrado', 8: 'Calle cortada', 9: 'Obras', 11: 'Inundación', 14: 'Vehículo averiado' };
+function urlIncidentes(clave, linea, s, largo = 40000) {
+  const acum = acumular(linea);
+  const tramo = linea.filter((_, i) => (acum[i + 1] ?? acum[i]) >= s && (acum[i - 1] ?? 0) <= s + largo);
+  const x = tramo.map(p => p[0]), y = tramo.map(p => p[1]), m = 0.01;
+  const q = new URLSearchParams({ key: clave, bbox: [Math.min(...x) - m, Math.min(...y) - m, Math.max(...x) + m, Math.max(...y) + m].join(','), fields: '{incidents{geometry{type,coordinates},properties{iconCategory}}}', language: 'es-ES', timeValidityFilter: 'present' });
+  return 'https://api.tomtom.com/traffic/services/5/incidentDetails?' + q;
+}
+function leerIncidentes(d) {
+  return (d.incidents || []).filter(i => TIPOS[i.properties?.iconCategory]).map(i => ({
+    tipo: TIPOS[i.properties.iconCategory], limite: 0, confirmado: true,
+    punto: i.geometry.type === 'Point' ? i.geometry.coordinates : i.geometry.coordinates[0]
+  }));
+}
+
+
 
 
 
@@ -378,6 +421,7 @@ function guiar(precision) {
   if (r.estado === 'desvio') return estado(navigator.onLine ? 'Fuera de la ruta.' : 'Fuera de la ruta. Sin conexión no puedo recalcular.');
   if (r.estado === 'recalcular') { recalculo = Date.now(); hablar('Te desviaste. Recalculando la ruta', true); return calcular(); }
   if (r.estado === 'llegada') { hablar('Llegaste a tu destino. Gracias por viajar conmigo.', true); terminar(); return estado('Llegaste a tu destino.'); }
+  vigilar(r.s);
   const texto = indicacion(r.paso);
   $('giro').textContent = texto; $('falta').textContent = dist(r.falta);
   estado(`Quedan ${dist(r.restante)}, unos ${Math.max(1, Math.round(r.segundos / 60))} min`);
@@ -612,4 +656,58 @@ bienvenida.onclick = async () => {
   esperaNombre = !conductor.leer();
   if (esperaNombre) escuchar();
 };
+
+let enVivo = [], radares = [], enCamino = [], rutaVista = null, dichos = new Set();
+try { radares = JSON.parse(localStorage.getItem('radares')) || []; } catch {}
+const cargaRadares = pedir(URL_RADARES).then(d => {
+  const l = extraerPuntos(d);
+  if (l.length) { radares = l; try { localStorage.setItem('radares', JSON.stringify(l)); } catch {} }
+}).catch(() => {});
+async function prepararAvisos(r) {
+  rutaVista = r; enCamino = []; dichos = new Set();
+  await cargaRadares;
+  if (r !== rutaVista) return;
+  enCamino = enRuta(radares, r.linea);
+  if (!radares.length) return hablar('No pude cargar los radares. No te voy a poder avisar.', false, true);
+  hablar(`Encontré ${enCamino.length} radares registrados en esta ruta. Puede haber otros.`, false, true);
+  // Obras según OpenStreetMap: pueden estar desactualizadas
+  try {
+    const paso = Math.ceil(r.linea.length / 150);
+    const trazo = r.linea.filter((_, i) => i % paso === 0).map(p => `${p[1].toFixed(4)},${p[0].toFixed(4)}`).join(',');
+    const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(`[out:json][timeout:10];way[highway=construction](around:60,${trazo});out center 30;`));
+    if (r !== rutaVista) return;
+    const obras = d.elements.map(e => ({ tipo: 'Posible obra', punto: [e.center.lon, e.center.lat], limite: 0, confirmado: false }));
+    enCamino = enRuta([...radares, ...obras], r.linea); dichos = new Set();
+  } catch {}
+}
+function vigilar(s) {
+  transito(s);
+  if (ruta !== rutaVista) { enVivo = []; return prepararAvisos(ruta); }
+  const m = proximoAviso([...enCamino, ...enVivo].sort((x, y) => x.s - y.s), s, dichos);
+  if (!m) return;
+  $('aviso').textContent = m; $('aviso').hidden = false;
+  setTimeout(() => $('aviso').hidden = true, 8000);
+  pitido(1); hablar(m, false, true);
+}
+// Tránsito en vivo (TomTom). La clave queda solo en este teléfono.
+let claveTransito = '', consultado = 0, rutaTransito = null, fallo = false;
+try { claveTransito = localStorage.getItem('tomtom') || ''; } catch {}
+$('tomtom').value = claveTransito;
+$('tomtom').onchange = () => { claveTransito = $('tomtom').value.trim(); consultado = 0; fallo = false; try { localStorage.setItem('tomtom', claveTransito); } catch {} };
+async function transito(s) {
+  const r = ruta, nueva = r !== rutaTransito;
+  if (!claveTransito || (!nueva && Date.now() - consultado < 300000)) return;
+  rutaTransito = r; consultado = Date.now();
+  try {
+    const hay = leerIncidentes(await pedir(urlIncidentes(claveTransito, r.linea, s)));
+    if (r !== ruta) return;
+    enVivo = enRuta(hay, r.linea);
+    if (nueva || fallo) hablar(`Tránsito consultado: ${enVivo.filter(p => p.s > s).length} avisos informados adelante.`, false, true);
+    fallo = false;
+  } catch {
+    enVivo = [];
+    if (!fallo) hablar('No pude consultar el tránsito en vivo. Revisá la conexión y la clave.', false, true);
+    fallo = true;
+  }
+}
 </script>
