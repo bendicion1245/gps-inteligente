@@ -2,11 +2,12 @@
 <html lang="es">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>GPS Inteligente</title>
+<title>Copiloto</title>
+<meta name="theme-color" content="#070b1a">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
-:root{--fondo:#fff;--tinta:#14231e;--suave:#e8efec;--cartel:#0d5c43;--ambar:#f2b01e}
+:root{--fondo:#fff;--tinta:#14231e;--suave:#e8efec;--cartel:#101a3d;--ambar:#f2b01e}
 :root[data-tema=oscuro]{--fondo:#13201c;--tinta:#eef5f2;--suave:#22342e;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--fondo);color:var(--tinta);font:17px/1.35 system-ui,sans-serif}
@@ -16,7 +17,7 @@ h1{font-size:1.4rem;margin:0 0 8px}
 input,select,button{font:inherit;min-height:52px;border:0;border-radius:10px;background:var(--suave);color:inherit;padding:8px 14px}
 form,.fila{display:flex;gap:8px;margin:6px 0}form input,.fila>*{flex:1;min-width:0}
 #resultados button,#opciones button{display:block;width:100%;text-align:left;margin-top:6px}
-button[aria-pressed=true]{outline:3px solid #1c9c6b}
+button[aria-pressed=true]{outline:3px solid #22e4ff}
 #iniciar{width:100%;margin-top:8px;background:var(--ambar);color:#14231e;font-weight:700}
 #cartel{display:none;margin:8px;padding:14px;border:3px solid #fff;outline:5px solid var(--cartel);background:var(--cartel);color:#fff;border-radius:8px}
 #falta{font-size:2.4rem;font-weight:800}#giro{font-size:1.35rem}
@@ -24,7 +25,7 @@ button[aria-pressed=true]{outline:3px solid #1c9c6b}
 #salir{display:none}.viaje #salir{display:block}
 #alerta{background:#b3261e;color:#fff;padding:12px;font-weight:700}
 #asistente{padding:0 12px;max-height:40dvh;overflow:auto}#eq{flex:0 0 48px;display:flex;gap:3px;align-items:center;height:32px}
-#eq i{flex:1;height:6px;background:#1c9c6b}#eq[data-estado=hablando] i{animation:b .6s infinite alternate}#eq[data-estado=escuchando] i{background:var(--ambar);height:18px}#eq[data-estado=procesando] i{opacity:.4;height:12px}
+#eq i{flex:1;height:6px;background:#22e4ff}#eq[data-estado=hablando] i{animation:b .6s infinite alternate}#eq[data-estado=escuchando] i{background:var(--ambar);height:18px}#eq[data-estado=procesando] i{opacity:.4;height:12px}
 #eq i:nth-child(even){animation-delay:.3s!important}@keyframes b{to{height:30px}}
 #aviso{background:#b3261e;color:#fff;padding:14px;font-weight:700}#paradas button{width:100%;margin-top:6px}
 /* Diseño limpio y futurista */
