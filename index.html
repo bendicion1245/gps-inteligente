@@ -154,13 +154,20 @@ async function pedir(url) {
   return r.json();
 }
 async function buscar(texto, cerca) {
-  const q = new URLSearchParams({ q: texto, limit: 5 });
-  if (cerca) { q.set('lon', cerca[0]); q.set('lat', cerca[1]); }
-  const d = await pedir('https://photon.komoot.io/api/?' + q);
-  return d.features.map(f => {
+  const consultar = async t => {
+    const q = new URLSearchParams({ q: t, limit: 15 });
+    if (cerca) { q.set('lon', cerca[0]); q.set('lat', cerca[1]); }
+    return (await pedir('https://photon.komoot.io/api/?' + q)).features;
+  };
+  const sinNumero = texto.replace(/\s+\d+$/, '');
+  const hallados = await consultar(texto);
+  if (sinNumero !== texto) hallados.push(...await consultar(sinNumero));
+  const lista = hallados.map(f => {
     const p = f.properties;
     return { nombre: [p.name || [p.street, p.housenumber].filter(Boolean).join(' '), p.city, p.state, p.country].filter(Boolean).join(', '), punto: f.geometry.coordinates };
   });
+  const lejos = x => cerca ? Math.hypot((x.punto[0] - cerca[0]) * Math.cos(cerca[1] * Math.PI / 180), x.punto[1] - cerca[1]) : 0;
+  return [...new Map(lista.map(x => [x.nombre, x])).values()].sort((a, b) => lejos(a) - lejos(b)).slice(0, 6);
 }
 async function rutas(a, b) {
   const d = await pedir(`https://router.project-osrm.org/route/v1/driving/${a};${b}?alternatives=true&steps=true&geometries=geojson&overview=full`);
@@ -505,4 +512,21 @@ $('camara').onclick = async () => {
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden && camara) apagarCamara('Cámara apagada al salir de la app. Actívala de nuevo.'); });
 pintarNombre(); modo('');
+
+// Bienvenida: el navegador exige un toque antes de dejar hablar
+const bienvenida = document.createElement('button');
+bienvenida.textContent = 'Tocá para empezar el viaje';
+bienvenida.style.cssText = 'position:fixed;inset:0;width:100%;z-index:99;font-size:1.6rem;background:#1c9c6b;color:#fff;border:0';
+bienvenida.onclick = () => {
+  bienvenida.remove();
+  if (conductor.leer()) return hablar(`${saludo(new Date().getHours()).split('!')[0]}, ${conductor.leer()}! Me alegra acompañarte.`, false, true);
+  $('presentar').onclick();
+  $('nombre').closest('details').open = true;
+};
+document.body.append(bienvenida);
+// Mantener apretado el mapa fija el destino
+vista.on('contextmenu', e => {
+  if (navegando || !confirm('¿Ir a este punto?')) return;
+  destino = [e.lngLat.lng, e.lngLat.lat]; meta.setLngLat(destino).addTo(vista); calcular();
+});
 </script>
