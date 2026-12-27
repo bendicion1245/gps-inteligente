@@ -53,6 +53,8 @@ input,select,button{border-radius:18px;border:1px solid #22e4ff33}
 <div class="fila"><input id="nombre" placeholder="Tu nombre"><button id="guardar">Guardar</button><button id="borrar">Borrar</button></div>
 <div id="tiempo"></div><label>Avisar descanso cada <input id="limite" type="number" min="30" step="15"> min</label>
 <label>Clave de tránsito en vivo <input id="tomtom" type="password" autocomplete="off"></label>
+<label>Voz <select id="genero"><option value="f">Femenina (Alma)</option><option value="m">Masculina (Bruno)</option></select></label>
+<button id="probar">Probar alarma</button>
 <div class="fila"><button id="camara">Cámara (experimental)</button><button id="descanso">Lugares para parar</button></div>
 <video id="video" muted playsinline width="96"></video><div id="paradas"></div></details></section>
 <footer><div id="estado" role="status">Buscando tu ubicación…</div>
@@ -114,6 +116,7 @@ function decir(synth, Frase, texto, { activa = true, voz = '', urgente = false, 
   const u = new Frase(texto), es = synth.getVoices().filter(v => v.lang.startsWith('es'));
   const v = es.find(x => x.voiceURI === voz) || es.find(x => x.lang.replace('_', '-') === 'es-UY');
   u.lang = 'es-UY';
+  u.rate = 0.95; u.pitch = globalThis.document?.getElementById('genero')?.value === 'm' ? 0.75 : 1.15;
   if (v) { u.voice = v; u.lang = v.lang; }
   if (al) { u.onstart = () => al('hablando', texto); u.onend = u.onerror = () => al(''); }
   synth.speak(u);
@@ -242,8 +245,10 @@ function monitorFatiga() {
     }
     largos = largos.filter(x => t - x.t < 300000);
     parpadeos = parpadeos.filter(x => t - x < 60000);
-    if (largos.length && (largos.length > 1 || inclinada || parpadeos.length >= 5)) return 3;
-    return evento || parpadeos.length >= 5 ? 2 : 0;
+    // Solo ante una señal nueva, para que la alarma no vuelva sola al apagarla
+    if (evento) return largos.length > 1 || inclinada || parpadeos.length >= 5 ? 3 : 2;
+    if (parpadeos.length >= 5) { parpadeos = []; return 2; }
+    return 0;
   };
 }
 
@@ -484,7 +489,7 @@ $('oir').onclick = () => {
   r.onend = () => { if ($('eq').dataset.estado === 'escuchando') modo(''); };
   r.start();
 };
-$('presentar').onclick = () => hablar('¡Buen día! Gracias por invitarme a viajar contigo. Me alegra acompañarte en este recorrido. ¿Cómo te llamás?'.replace('¡Buen día!', saludo(new Date().getHours()).split('!')[0] + '!'), false, true);
+$('presentar').onclick = () => hablar('¡Buen día! Soy ASISTENTE. Gracias por invitarme a viajar contigo. Me alegra acompañarte en este recorrido. ¿Cómo te llamás?'.replace('¡Buen día!', saludo(new Date().getHours()).split('!')[0] + '!').replace('ASISTENTE', asistenteNombre()), false, true);
 
 function registrar(nivel) {
   try { const l = JSON.parse(localStorage.getItem('eventos')) || []; l.push({ nivel, t: new Date().toISOString() }); localStorage.setItem('eventos', JSON.stringify(l.slice(-100))); } catch {}
@@ -568,7 +573,8 @@ $('camara').onclick = async () => {
         }
         $('camEstado').textContent = c ? '● Cámara activa: veo tu rostro' : '● Cámara activa: NO veo tu rostro';
         if (!perdido && Date.now() - visto > 10000) { perdido = true; pitido(1); hablar('No veo tu rostro: la detección de cansancio no está funcionando.', false, true); }
-        alertar(medir({ ojos, inclinacion, t: Date.now() }));
+        const nivel = medir({ ojos, inclinacion, t: Date.now() });
+        if (nivel >= 2) sonarAlarma(nivel); else alertar(nivel);
       } catch { return apagarCamara('El detector falló: detección apagada.'); }
       setTimeout(ciclo, 150);
     })();
@@ -583,7 +589,7 @@ bienvenida.textContent = 'Tocá para empezar el viaje';
 bienvenida.style.cssText = 'position:fixed;inset:0;width:100%;z-index:99;font-size:1.6rem;background:linear-gradient(160deg,#1b3f8f,#070b1a);color:#fff;border:0';
 bienvenida.onclick = () => {
   bienvenida.remove();
-  if (conductor.leer()) return hablar(`${saludo(new Date().getHours()).split('!')[0]}, ${conductor.leer()}! Me alegra acompañarte.`, false, true);
+  if (conductor.leer()) return hablar(`${saludo(new Date().getHours()).split('!')[0]}, ${conductor.leer()}! Soy ${asistenteNombre()}. ¿Cómo venís? Me alegra acompañarte.`, false, true);
   $('presentar').onclick();
   $('nombre').closest('details').open = true;
 };
@@ -593,6 +599,52 @@ vista.on('contextmenu', e => {
   if (navegando || !confirm('¿Ir a este punto?')) return;
   destino = [e.lngLat.lng, e.lngLat.lat]; meta.setLngLat(destino).addTo(vista); calcular();
 });
+
+// Alarma continua: solo la apaga el conductor
+const capa = document.createElement('button');
+capa.hidden = true;
+capa.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:200;border:0;border-radius:0;font-size:2rem;font-weight:800;color:#fff;background:#d50000';
+document.body.append(capa);
+const estiloAlarma = document.createElement('style');
+estiloAlarma.textContent = '@keyframes rojo{50%{background:#5a0000}}';
+document.head.append(estiloAlarma);
+let alarma = null, vigilia = null;
+function sonarAlarma(nivel) {
+  if (alarma) return;
+  registrar(nivel);
+  const quien = conductor.leer();
+  capa.textContent = `¡${quien ? quien + ', ' : ''}DESPERTÁ! Pará en un lugar seguro. Tocá acá para apagar.`;
+  capa.hidden = false; capa.style.animation = 'rojo 1s infinite';
+  let n = 0;
+  const pulso = () => {
+    if (audio) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.type = 'square'; o.frequency.value = n % 2 ? 660 : 990;
+      g.gain.value = Math.min(0.9, 0.3 + n * 0.2); // sube en pocos segundos para no sobresaltar
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.45);
+    }
+    navigator.vibrate?.(400);
+    if (n % 10 === 4) hablar(`${quien ? quien + ', ' : ''}despertá. Pará en un lugar seguro y descansá.`, true, true);
+    n++;
+  };
+  pulso(); alarma = setInterval(pulso, 600);
+}
+capa.onclick = () => {
+  clearInterval(alarma); alarma = null; capa.hidden = true; navigator.vibrate?.(0); window.speechSynthesis?.cancel();
+  $('nombre').closest('details').open = true;
+  hablar('Alarma apagada. No sigas si tenés sueño. Tocá lugares para parar.', false, true);
+};
+$('probar').onclick = () => setTimeout(() => sonarAlarma(0), 100);
+// Mantener la pantalla encendida mientras la app está visible
+const despierta = async () => { try { if (!document.hidden && (!vigilia || vigilia.released)) vigilia = await navigator.wakeLock?.request('screen'); } catch {} };
+document.addEventListener('click', despierta);
+// Personalidad y voz
+const asistenteNombre = () => $('genero').value === 'm' ? 'Bruno' : 'Alma';
+try { $('genero').value = localStorage.getItem('genero') || 'f'; } catch {}
+$('genero').onchange = () => {
+  try { localStorage.setItem('genero', $('genero').value); } catch {}
+  hablar(`Hola, soy ${asistenteNombre()}, y voy a acompañarte en el camino.`, false, true);
+};
 
 const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
 let pendientes = [], esperaNombre = false, oyendo = false;
