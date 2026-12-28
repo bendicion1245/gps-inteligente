@@ -53,14 +53,15 @@ input,select,button{border-radius:18px;border:1px solid #22e4ff33}
 <div class="fila"><input id="nombre" placeholder="Tu nombre"><button id="guardar">Guardar</button><button id="borrar">Borrar</button></div>
 <div id="tiempo"></div><label>Avisar descanso cada <input id="limite" type="number" min="30" step="15"> min</label>
 <label>Clave de tránsito en vivo <input id="tomtom" type="password" autocomplete="off"></label>
-<label>Voz <select id="genero"><option value="f">Femenina (Alma)</option><option value="m">Masculina (Bruno)</option></select></label>
+<label>Asistente <select id="genero"><option value="f">Alma</option><option value="m">Bruno</option></select></label>
+<label>Voz del teléfono (probá cada una) <select id="voces" aria-label="Elegir voz"></select></label>
 <button id="probar">Probar alarma</button>
 <div class="fila"><button id="camara">Cámara (experimental)</button><button id="descanso">Lugares para parar</button></div>
 <video id="video" muted playsinline width="96"></video><div id="paradas"></div></details></section>
 <footer><div id="estado" role="status">Buscando tu ubicación…</div>
 <div class="plan"><div id="opciones"></div><button id="iniciar" hidden>Comenzar viaje</button></div>
 <div class="fila"><button id="centrar">Mi ubicación</button><button id="tema">Claro u oscuro</button><button id="salir">Terminar viaje</button></div>
-<div class="fila plan"><label><input type="checkbox" id="voz" checked> Voz</label><select id="voces" aria-label="Elegir voz"></select><select id="unidad" aria-label="Unidad de distancia"><option value="km">km</option><option value="mi">millas</option></select></div></footer>
+<div class="fila plan"><label><input type="checkbox" id="voz" checked> Voz</label><select id="unidad" aria-label="Unidad de distancia"><option value="km">km</option><option value="mi">millas</option></select></div></footer>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>function distancia([lon1, lat1], [lon2, lat2]) {
   const r = Math.PI / 180;
@@ -116,7 +117,6 @@ function decir(synth, Frase, texto, { activa = true, voz = '', urgente = false, 
   const u = new Frase(texto), es = synth.getVoices().filter(v => v.lang.startsWith('es'));
   const v = es.find(x => x.voiceURI === voz) || es.find(x => x.lang.replace('_', '-') === 'es-UY');
   u.lang = 'es-UY';
-  u.rate = 0.95; u.pitch = globalThis.document?.getElementById('genero')?.value === 'm' ? 0.75 : 1.15;
   if (v) { u.voice = v; u.lang = v.lang; }
   if (al) { u.onstart = () => al('hablando', texto); u.onend = u.onerror = () => al(''); }
   synth.speak(u);
@@ -645,6 +645,15 @@ $('genero').onchange = () => {
   try { localStorage.setItem('genero', $('genero').value); } catch {}
   hablar(`Hola, soy ${asistenteNombre()}, y voy a acompañarte en el camino.`, false, true);
 };
+try { $('voces').dataset.guardada = localStorage.getItem('voz') || ''; } catch {}
+const recordarVoz = () => { const v = $('voces').dataset.guardada; if (v && [...$('voces').options].some(o => o.value === v)) $('voces').value = v; };
+window.speechSynthesis?.addEventListener('voiceschanged', () => setTimeout(recordarVoz));
+setTimeout(recordarVoz, 1000);
+$('voces').addEventListener('change', () => {
+  $('voces').dataset.guardada = $('voces').value;
+  try { localStorage.setItem('voz', $('voces').value); } catch {}
+  hablar(`Hola, soy ${asistenteNombre()}. ¿Te gusta cómo sueno?`, true, true);
+});
 
 const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
 let pendientes = [], esperaNombre = false, oyendo = false;
