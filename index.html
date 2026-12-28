@@ -55,6 +55,7 @@ input,select,button{border-radius:18px;border:1px solid #22e4ff33}
 <label>Clave de tránsito en vivo <input id="tomtom" type="password" autocomplete="off"></label>
 <label>Asistente <select id="genero"><option value="f">Alma</option><option value="m">Bruno</option></select></label>
 <label>Voz del teléfono (probá cada una) <select id="voces" aria-label="Elegir voz"></select></label>
+<label><input type="checkbox" id="continua"> Escucha continua</label>
 <button id="probar">Probar alarma</button>
 <div class="fila"><button id="camara">Cámara (experimental)</button><button id="descanso">Lugares para parar</button></div>
 <video id="video" muted playsinline width="96"></video><div id="paradas"></div></details></section>
@@ -251,6 +252,22 @@ function monitorFatiga() {
     return 0;
   };
 }
+// Bostezos y balanceo: solos dan una advertencia hablada, no la alarma
+function monitorGestos() {
+  let boca = 0, contado = false, bostezos = [], fuera = false, vaivenes = [];
+  return ({ apertura, ladeo, t }) => {
+    if (apertura > 0.55) {
+      boca ||= t;
+      if (!contado && t - boca >= 2000) { contado = true; bostezos.push(t); }
+    } else { boca = 0; contado = false; }
+    if (!fuera && ladeo > 18) { fuera = true; vaivenes.push(t); } else if (ladeo < 8) fuera = false;
+    bostezos = bostezos.filter(x => t - x < 600000);
+    vaivenes = vaivenes.filter(x => t - x < 30000);
+    if (bostezos.length < 3 && vaivenes.length < 3) return false;
+    bostezos = []; vaivenes = [];
+    return true;
+  };
+}
 
 const MENSAJE = {
   1: '¿cómo estás? Llevamos un tiempo conduciendo. Te recomiendo hacer una pausa.',
@@ -284,6 +301,12 @@ function interpretar(dicho) {
   if (ir) return { orden: 'ir', lugar: ir[1] };
   const reglas = [['terminar', /termin|cancel/], ['apagar', /apag.*camara/], ['camara', /camara/], ['descanso', /descans|parar|estacion|nafta/], ['empezar', /empez|empeza|comenz|arranc/], ['ajustes', /ajustes|opciones/], ['si', /^(si|dale|ok|vamos|claro)\b/], ['no', /^(no|otra|siguiente)\b/]];
   return { orden: reglas.find(([, r]) => r.test(t))?.[0] || 'nada' };
+}
+function dirigido(dicho, nombre) {
+  const t = String(dicho).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[.,!?¿¡]/g, '').trim();
+  if (!/\bno (tengo sueno|estoy cansad)/.test(t) && /(tengo|que|me dio|con) (mucho )?sueno|estoy (muy |re )?cansad|me (estoy )?(durmiendo|duermo)/.test(t)) return { tipo: 'sueno' };
+  const m = t.match(new RegExp(`(?:^| )(?:${nombre.toLowerCase()}|copiloto)(?: |$)(.*)`));
+  return m ? { tipo: 'orden', resto: m[1].trim() } : null;
 }
 
 
@@ -535,7 +558,8 @@ setInterval(() => {
   viaje.avanzar(Date.now(), !!moviendo);
   try { localStorage.setItem('sesion', JSON.stringify(viaje)); } catch {}
   $('tiempo').textContent = `Al volante: ${Math.floor(viaje.conducido / 60000)} min. Pausas: ${viaje.pausas}`;
-  if (viaje.conducido >= limite * 60000) alertar(1);
+  // De madrugada el aviso de descanso llega antes
+  if (viaje.conducido >= (new Date().getHours() < 6 ? Math.min(limite, 60) : limite) * 60000) alertar(1);
 }, 10000);
 
 // Cámara (experimental). Las imágenes se analizan en el teléfono y no se guardan.
@@ -557,7 +581,8 @@ $('camara').onclick = async () => {
       runningMode: 'VIDEO', outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true
     });
     const video = $('video'); video.srcObject = propia; await video.play();
-    const medir = monitorFatiga(); let listo = false, postura = null, visto = Date.now(), perdido = false;
+    const medir = monitorFatiga(), gestos = monitorGestos(); let giroBase = null, luzRevisada = 0, oscuro = false;
+    const lienzo = document.createElement('canvas'); lienzo.width = lienzo.height = 16; let listo = false, postura = null, visto = Date.now(), perdido = false;
     (function ciclo() {
       if (camara !== propia) return det.close();
       try {
@@ -575,6 +600,20 @@ $('camara').onclick = async () => {
         if (!perdido && Date.now() - visto > 10000) { perdido = true; pitido(1); hablar('No veo tu rostro: la detección de cansancio no está funcionando.', false, true); }
         const nivel = medir({ ojos, inclinacion, t: Date.now() });
         if (nivel >= 2) sonarAlarma(nivel); else alertar(nivel);
+        if (c) {
+          const m = r.facialTransformationMatrixes[0].data, giro = Math.atan2(m[1], m[0]) * 180 / Math.PI;
+          giroBase ??= giro;
+          if (gestos({ apertura: c.find(x => x.categoryName === 'jawOpen').score, ladeo: Math.abs(giro - giroBase), t: Date.now() })) alertar(2);
+        }
+        if (Date.now() - luzRevisada > 5000) {
+          luzRevisada = Date.now();
+          const g = lienzo.getContext('2d'); g.drawImage(video, 0, 0, 16, 16);
+          const px = g.getImageData(0, 0, 16, 16).data;
+          let luz = 0; for (let i = 0; i < px.length; i += 4) luz += (px[i] + px[i + 1] + px[i + 2]) / 3;
+          const ahora = luz / 256 < 35;
+          if (ahora && !oscuro) { pitido(2); hablar('Está muy oscuro: puede que no vea tus ojos. No confíes en mi alarma.', false, true); }
+          oscuro = ahora;
+        }
       } catch { return apagarCamara('El detector falló: detección apagada.'); }
       setTimeout(ciclo, 150);
     })();
@@ -771,4 +810,36 @@ async function transito(s) {
     fallo = true;
   }
 }
+
+// Escucha continua: ignora las charlas y responde solo si lo nombran o si oye cansancio
+let fondo = null, continua = false, pausaHasta = 0;
+const escucharUnaVez = escuchar;
+escuchar = () => { pausaHasta = Date.now() + 9000; fondo?.abort(); fondo = null; setTimeout(escucharUnaVez, 250); };
+orbe.onclick = () => escuchar();
+function oido(texto) {
+  const d = dirigido(texto, asistenteNombre()), quien = conductor.leer();
+  if (!d) return;
+  if (d.tipo === 'sueno') {
+    registrar(2); pitido(2);
+    return hablar(`${quien ? quien + ', ' : ''}te escuché. Con sueño no conviene seguir: pará en un lugar seguro. Decí: ${asistenteNombre()}, descanso.`, true, true);
+  }
+  if (!d.resto) return preguntar(`Decime${quien ? ', ' + quien : ''}.`);
+  if (/como (estas|andas|va)/.test(d.resto)) return hablar('Muy bien, atenta al camino con vos. ¿Vos cómo venís?'.replace('atenta', asistenteNombre() === 'Bruno' ? 'atento' : 'atenta'), false, true);
+  atender(d.resto);
+}
+setInterval(() => {
+  if (!continua || fondo || oyendo || alarma || document.hidden || Date.now() < pausaHasta || window.speechSynthesis?.speaking || !Reco) return;
+  const r = fondo = new Reco();
+  r.lang = 'es-UY'; r.continuous = true;
+  r.onresult = e => { if (!window.speechSynthesis.speaking) oido(e.results[e.results.length - 1][0].transcript); };
+  r.onerror = e => { if (e.error === 'not-allowed') { continua = false; $('continua').checked = false; } else pausaHasta = Date.now() + 3000; };
+  r.onend = () => { if (fondo === r) fondo = null; };
+  try { r.start(); } catch { fondo = null; }
+}, 1000);
+$('continua').onchange = () => {
+  continua = $('continua').checked && confirm('El micrófono quedará abierto mientras la app esté visible. Chrome puede enviar a Google lo que se hable en el auto. Avisá a quienes viajen. ¿Activar?');
+  $('continua').checked = continua;
+  if (!continua) { fondo?.abort(); fondo = null; return; }
+  hablar(`Te escucho. Para hablarme, decí ${asistenteNombre()}.`, false, true);
+};
 </script>
