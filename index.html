@@ -56,6 +56,7 @@ input,select,button{border-radius:18px;border:1px solid #22e4ff33}
 <label>Asistente <select id="genero"><option value="f">Alma</option><option value="m">Bruno</option></select></label>
 <label>Voz del teléfono (probá cada una) <select id="voces" aria-label="Elegir voz"></select></label>
 <label><input type="checkbox" id="continua"> Escucha continua</label>
+<button id="compartir">Compartir la app</button>
 <button id="probar">Probar alarma</button>
 <div class="fila"><button id="camara">Cámara (experimental)</button><button id="descanso">Lugares para parar</button></div>
 <video id="video" muted playsinline width="96"></video><div id="paradas"></div></details></section>
@@ -804,15 +805,16 @@ async function prepararAvisos(r) {
   await cargaRadares;
   if (r !== rutaVista) return;
   enCamino = enRuta(radares, r.linea);
+  if (r.linea.some(([x, y]) => x < -58.5 || x > -53 || y < -35 || y > -30)) hablar('Fuera de Uruguay mis datos de radares son incompletos.', false, true);
   if (!radares.length) return hablar('No pude cargar los radares. No te voy a poder avisar.', false, true);
   hablar(`Encontré ${enCamino.length} radares registrados en esta ruta. Puede haber otros.`, false, true);
   // Obras según OpenStreetMap: pueden estar desactualizadas
   try {
     const paso = Math.ceil(r.linea.length / 150);
     const trazo = r.linea.filter((_, i) => i % paso === 0).map(p => `${p[1].toFixed(4)},${p[0].toFixed(4)}`).join(',');
-    const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(`[out:json][timeout:10];way[highway=construction](around:60,${trazo});out center 30;`));
+    const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(`[out:json][timeout:10];(way[highway=construction](around:60,${trazo});node[highway=speed_camera](around:60,${trazo}););out center 200;`));
     if (r !== rutaVista) return;
-    const obras = d.elements.map(e => ({ tipo: 'Posible obra', punto: [e.center.lon, e.center.lat], limite: 0, confirmado: false }));
+    const obras = d.elements.map(e => ({ tipo: e.tags?.highway === 'speed_camera' ? 'Radar' : 'Posible obra', punto: [e.lon ?? e.center.lon, e.lat ?? e.center.lat], limite: parseInt(e.tags?.maxspeed) || 0, confirmado: false }));
     enCamino = enRuta([...radares, ...obras], r.linea); dichos = new Set();
   } catch {}
 }
@@ -917,4 +919,16 @@ atender = async dicho => {
   }
   return atenderBase(dicho);
 };
+// Compartir: solo el enlace. Nombre, clave y registros quedan en este teléfono.
+async function compartirApp() {
+  const url = location.origin + location.pathname;
+  try {
+    if (navigator.share) return await navigator.share({ title: 'Copiloto', text: 'Probá Copiloto, un acompañante de viaje (versión de prueba).', url });
+    await navigator.clipboard.writeText(url);
+    hablar('Copié el enlace.', false, true);
+  } catch {}
+}
+$('compartir').onclick = compartirApp;
+const atenderLugares = atender;
+atender = async d => /compart/i.test(d) ? $('aviso').replaceChildren('Tocá ⚙ Ajustes y después Compartir la app.') || ($('aviso').hidden = false) : atenderLugares(d);
 </script>
