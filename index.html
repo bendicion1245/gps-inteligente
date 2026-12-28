@@ -100,10 +100,10 @@ function textoDistancia(m, unidad = 'km') {
 
 function saludo(hora) {
   const s = hora >= 6 && hora < 12 ? '¡Buen día!' : hora >= 12 && hora < 20 ? '¡Buenas tardes!' : '¡Buenas noches!';
-  return `${s} Gracias por invitarme a viajar contigo. Me alegra acompañarte en este viaje. Mi deseo es que tengamos un excelente recorrido. Por favor, presta atención a las indicaciones que voy a darte. Te avisaré sobre las condiciones del camino, posibles peligros y novedades de tu ruta. Abróchate el cinturón, conduce con precaución y... ¡que tengamos un muy buen viaje!`;
+  return `${s} Gracias por invitarme a viajar contigo. Me alegra acompañarte en este viaje. Mi deseo es que tengamos un excelente recorrido. Por favor, presta atención a las indicaciones que voy a darte. Te avisaré lo que tenga informado sobre tu ruta, aunque puede faltar información. Abróchate el cinturón, conduce con precaución y... ¡que tengamos un muy buen viaje!`;
 }
 // La v0.1 todavía no tiene alertas: se aclara al usuario.
-const AVISO = 'Esta versión aún no avisa radares, peligros ni límites de velocidad. Respeta siempre las señales.';
+const AVISO = 'Aviso radares, obras y tránsito solo cuando hay datos; pueden faltar. Respetá siempre las señales.';
 const GIRO = { left: 'a la izquierda', right: 'a la derecha', 'slight left': 'levemente a la izquierda', 'slight right': 'levemente a la derecha', 'sharp left': 'cerrado a la izquierda', 'sharp right': 'cerrado a la derecha' };
 function indicacion({ tipo, giro, calle, salida }) {
   const en = calle ? ` en ${calle}` : '';
